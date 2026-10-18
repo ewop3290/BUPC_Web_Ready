@@ -23,9 +23,5 @@ for key in ('BUPC_DATABASE_URL', 'BUPC_ACCESS_PASSWORD'):
 # The local version keeps SQLite. This entrypoint always uses PostgreSQL.
 import storage_postgres
 sys.modules['storage'] = storage_postgres
-try:
-    storage_postgres.current()
-except Exception:
-    st.error('Database connection failed. Check the connection string and run database_setup.sql in Supabase.')
-    st.stop()
+# app.py reads the current tournament once; avoid a duplicate network query here.
 runpy.run_path(str(root / 'app.py'), run_name='__main__')
