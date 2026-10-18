@@ -1,20 +1,7 @@
-"""Python screen layouts with a small browser timer for smooth local ticking."""
-import base64
+"""Display rendering. Python builds the clock face; no custom JavaScript."""
 from html import escape
-from pathlib import Path
-import uuid
 import streamlit as st
-import streamlit.components.v2 as components
-from engine import clock_view, totals, elapsed
-from sounds import alert_wav
-
-ROOT = Path(__file__).resolve().parent
-clock_browser = components.component('bupc_clock_tick', js=(ROOT/'clock_browser.js').read_text())
-busy_browser = components.component('bupc_busy_guard', js=(ROOT/'busy_browser.js').read_text())
-
-
-def busy_guard(key, labels):
-    busy_browser(key=key, data={'labels': labels, 'render': uuid.uuid4().hex}, height=28)
+from engine import clock_view, totals
 
 CSS = '''
 <style>
@@ -72,7 +59,7 @@ def stat(label, value, sub=''):
     return f'<div class="stat"><div class="label">{escape(label)}</div><div class="value">{escape(str(value))}</div><div class="sub">{escape(sub)}</div></div>'
 
 
-def render_clock(t, view=None, sound_enabled=False, audio_event=None, screen_id='preview'):
+def render_clock(t, view=None):
     v = view or clock_view(t)
     stats = totals(t)
     level = t['config']['levels'][v['index']]
@@ -93,7 +80,7 @@ def render_clock(t, view=None, sound_enabled=False, audio_event=None, screen_id=
         f'<div class="ante-amount">ANTE {level["ante"]:,}</div></div>'
     )
     board = (
-        f'<div class="board" id="bupc-clock"><h1>{escape(t["name"])}</h1>'
+        f'<div class="board"><h1>{escape(t["name"])}</h1>'
         f'<div class="board-grid"><div>{left}</div>'
         f'<div class="clock-column">{clock_face(v)}{blinds}</div>'
         f'<div>{right}</div></div>'
@@ -102,14 +89,6 @@ def render_clock(t, view=None, sound_enabled=False, audio_event=None, screen_id=
         '</div></div>'
     )
     st.markdown(CSS + board, unsafe_allow_html=True)
-    clock_browser(key='clock_browser', data={
-        'screen': screen_id, 'tournament': t['id'],
-        'elapsed': elapsed(t), 'running': t['clock']['started_at'] is not None,
-        'levels': t['config']['levels'], 'average': stats['average'],
-        'remainingPlayers': stats['remaining'], 'sound': sound_enabled,
-        'testEvent': audio_event,
-        'audio': base64.b64encode(alert_wav('browser')).decode('ascii') if sound_enabled else '',
-    }, height=32)
 
 
 def render_seats(t):
