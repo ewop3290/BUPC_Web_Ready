@@ -6,7 +6,7 @@ import uuid
 import streamlit as st
 import engine
 import storage
-from display import render_clock, render_seats
+from display import render_clock, render_seats, busy_guard
 from sounds import alert_wav, level_advanced, voice_warning
 
 st.set_page_config(page_title='BUPC Tournament Kiosk', page_icon='♠', layout='wide')
@@ -77,12 +77,13 @@ def request_sound_test():
 def set_sound_screen(screen):
     """A newly opened clock starts silently at the current level."""
     if st.session_state.get('sound_screen') != screen:
-        for key in ('clock_last_marker', 'clock_audio_event', 'sound_test_requested'):
+        for key in ('clock_last_marker', 'clock_audio_event', 'clock_test_event', 'sound_test_requested'):
             st.session_state.pop(key, None)
         st.session_state.sound_screen = screen
+        st.session_state.clock_screen_id = uuid.uuid4().hex
 
 
-@st.fragment(run_every='1s')
+@st.fragment(run_every='5s')
 def live_clock(allow_controls=False):
     t = storage.current()
     if not t:
@@ -97,7 +98,7 @@ def live_clock(allow_controls=False):
         st.session_state.pop('clock_audio_event', None)
     st.session_state.clock_last_marker = marker
 
-    render_clock(t, view)
+    clock_area = st.empty()
     if allow_controls:
         columns = st.columns(5)
         for col, label, action in zip(
@@ -113,18 +114,19 @@ def live_clock(allow_controls=False):
     enabled = st.checkbox('Enable level-up sound on this screen', value=True, key='clock_sound_enabled')
     st.button('Test sound', on_click=request_sound_test, disabled=not enabled, key='clock_sound_test')
     test_requested = st.session_state.pop('sound_test_requested', False)
+    if test_requested:
+        st.session_state.clock_test_event = uuid.uuid4().hex
     if enabled and (advanced or test_requested):
         st.session_state.clock_audio_event = uuid.uuid4().hex
-    if enabled and st.session_state.get('clock_audio_event'):
-        # Keep the same media source between ticks; only a new event changes it.
-        st.audio(alert_wav(st.session_state.clock_audio_event), format='audio/wav', autoplay=True)
-        if voice_warning():
-            st.warning(voice_warning())
-    else:
-        st.empty()
+    with clock_area.container():
+        render_clock(t, view, sound_enabled=enabled,
+                     audio_event=st.session_state.get('clock_test_event'),
+                     screen_id=st.session_state.clock_screen_id)
+    if voice_warning():
+        st.warning(voice_warning())
 
 
-@st.fragment(run_every='3s')
+@st.fragment(run_every='5s')
 def live_seats():
     t = storage.current()
     if t: render_seats(t)
@@ -185,6 +187,7 @@ def setup(t):
             try:
                 saved = engine.settings(stack, price, eboard, rows)
                 storage.create(name, saved)
+                st.session_state.has_tournament = True
                 st.session_state.pop('setup_levels', None)
                 st.session_state.pending_page = 'Registration'
                 st.rerun()
@@ -202,13 +205,18 @@ def setup(t):
                 st.rerun()
 
 
-def submit_registration(tid, ask_eboard):
+def submit_registration(tid, ask_eboard, request_id):
     """Save before the page redraws, without starting a second full rerun."""
-    name = st.session_state.registration_name
-    amount = st.session_state.registration_amount
+    name = st.session_state.get('registration_name')
+    amount = st.session_state.get('registration_amount')
+    # A queued event from an unmounted form must not submit an empty record.
+    if name is None or amount is None:
+        return
     eboard = st.session_state.get('registration_eboard', False) if ask_eboard else False
     try:
-        storage.mutate(tid, lambda current: engine.register(current, name, amount, eboard))
+        with st.spinner('Registering…'):
+            storage.mutate(tid, lambda current: engine.register_once(current, name, amount, eboard, request_id))
+        st.session_state.registration_request = uuid.uuid4().hex
         st.session_state.flash = f'{name.strip()} registered for ${amount:.2f}.'
     except ValueError as error:
         st.session_state.registration_error = str(error)
@@ -222,6 +230,8 @@ def registration(t, admin):
     if st.session_state.get('registration_error'):
         st.error(st.session_state.pop('registration_error'))
     if t['registration_open']:
+        if 'registration_request' not in st.session_state:
+            st.session_state.registration_request = uuid.uuid4().hex
         with st.form('sign_in', clear_on_submit=True):
             st.text_input('First and last name', key='registration_name')
             st.number_input('Buy-in amount ($)', min_value=0.0, value=float(t['config']['price']), step=1.0, key='registration_amount')
@@ -230,7 +240,7 @@ def registration(t, admin):
             st.caption('Use the same name for a rebuy. Rebuying also marks an eliminated player active again.')
             st.form_submit_button('Sign in / Rebuy', type='primary', width='stretch',
                                   on_click=submit_registration,
-                                  args=(t['id'], t['config']['ask_eboard']))
+                                  args=(t['id'], t['config']['ask_eboard'], st.session_state.registration_request))
     else:
         st.info('Registration is closed.')
     if admin:
@@ -240,6 +250,7 @@ def registration(t, admin):
             if t['registration_open']: st.session_state.pending_page = 'Players'
             st.rerun()
         st.caption('Ending registration does not stop the blind clock. Use Pause on the Clock page.')
+    busy_guard('registration_busy', ['Sign in / Rebuy'])
 
 
 def update_player_count(pid, prefix, field, default_price):
@@ -250,6 +261,14 @@ def update_player_count(pid, prefix, field, default_price):
     st.session_state.player_draft[pid] = updated
     for column, key in [('Entries', 'entries'), ('Rebuys', 'rebuys'), ('Paid ($)', 'paid')]:
         st.session_state[prefix+key] = updated[column]
+
+
+def redraw_players():
+    try:
+        st.rerun(scope='fragment')
+    except st.errors.StreamlitAPIException:
+        # Streamlit can also process a widget event during a full app run.
+        st.rerun()
 
 
 def players_page(t):
@@ -311,17 +330,20 @@ def players_page(t):
     draft.update(rows)
     if deleted_id is not None:
         draft.pop(deleted_id)
-        st.rerun()
+        redraw_players()
     if save:
         try:
             removed = {p['id'] for p in t['players']} - set(draft)
-            storage.mutate(t['id'], lambda current: engine.save_player_table(current, draft, removed), t['revision'])
+            with st.spinner('Saving player changes…'):
+                saved = storage.mutate(t['id'], lambda current: engine.save_player_table(current, draft, removed), t['revision'])
+            st.session_state.players_snapshot = saved
             st.session_state.players_saved = True
-            st.rerun()
+            redraw_players()
         except ValueError as error:
             st.error(str(error))
     st.download_button('Export tournament backup (JSON)', json.dumps(t, indent=2),
                        file_name='tournament_backup.json', mime='application/json')
+    busy_guard('players_busy', ['Save'])
 
 
 def seating(t, admin):
@@ -335,6 +357,43 @@ def seating(t, admin):
             apply(t, lambda current: engine.randomize_seats(current, capacity, replace=True,
                                                             include_eboard=include_eboard))
     live_seats()
+
+
+def latest_tournament():
+    try:
+        return storage.current()
+    except ValueError as error:
+        st.error(str(error))
+        st.stop()
+
+
+@st.fragment
+def registration_screen(admin):
+    t = latest_tournament()
+    if t is None:
+        st.info('Start a tournament from Setup.')
+    else:
+        registration(t, admin)
+
+
+@st.fragment
+def players_screen(admin):
+    if 'players_snapshot' not in st.session_state:
+        st.session_state.players_snapshot = latest_tournament()
+    t = st.session_state.players_snapshot
+    if t is None:
+        st.info('Start a tournament from Setup.')
+    elif admin:
+        if st.button('Refresh players', help='Load the latest saved records and discard unsaved edits.'):
+            st.session_state.players_snapshot = latest_tournament()
+            st.session_state.pop('player_draft_key', None)
+            redraw_players()
+        players_page(t)
+
+
+def screen_changed():
+    st.session_state.pop('players_snapshot', None)
+    st.session_state.pop('has_tournament', None)
 
 
 # A separate read-only browser window is useful for a projector or TV.
@@ -358,26 +417,33 @@ with st.sidebar:
     if not access_password and admin and st.button('Lock admin controls'):
         st.session_state.admin = False
         st.rerun()
-    page = st.radio('Screen', ['Registration','Clock','Seating','Players','Setup'], key='page')
+    page = st.radio('Screen', ['Registration','Clock','Seating','Players','Setup'], key='page', on_change=screen_changed)
     st.link_button('Open clock display ↗', '?view=display')
     st.link_button('Open seating display ↗', '?view=seats')
     st.caption('Local operator app · records save automatically')
 
 set_sound_screen(page)
-try:
-    t = storage.current()
-except ValueError as error:
-    st.error(str(error))
-    st.stop()
 page_area = st.empty()
 with page_area.container():
-    if page == 'Setup' or t is None:
+    if page == 'Clock':
+        live_clock(allow_controls=admin)
+    elif page == 'Players':
+        if admin: players_screen(admin)
+        else: st.info('Unlock admin controls to view and edit player records.')
+    elif page == 'Registration':
+        # Preserve the first-launch setup screen when there is no tournament.
+        if 'has_tournament' not in st.session_state:
+            t = latest_tournament()
+            st.session_state.has_tournament = t is not None
+        if st.session_state.has_tournament:
+            registration_screen(admin)
+        elif admin:
+            setup(None)
+    elif page == 'Setup':
+        t = latest_tournament()
         if admin: setup(t)
         else: st.info('Unlock admin controls in the sidebar to set up a tournament.')
-    elif page == 'Registration': registration(t, admin)
-    elif page == 'Seating': seating(t, admin)
-    elif page == 'Players':
-        if admin: players_page(t)
-        else: st.info('Unlock admin controls to view and edit player records.')
-    elif page == 'Clock':
-        live_clock(allow_controls=admin)
+    elif page == 'Seating':
+        t = latest_tournament()
+        if t: seating(t, admin)
+        else: st.info('Start a tournament from Setup.')

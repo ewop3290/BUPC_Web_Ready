@@ -60,6 +60,15 @@ def new_tournament(name, config):
             'clock': {'elapsed': 0.0, 'started_at': None}, 'revision': 0}
 
 
+def register_once(t, name, amount, eboard, request_id):
+    """A repeated submit from the same form must not charge a second entry."""
+    recent = t.get('registration_requests', [])
+    if request_id in recent:
+        return
+    register(t, name, amount, eboard)
+    t['registration_requests'] = (recent + [request_id])[-200:]
+
+
 def register(t, name, amount, eboard=False):
     if not t['registration_open']:
         raise ValueError('Registration is closed. Reopen it in Registration controls.')
