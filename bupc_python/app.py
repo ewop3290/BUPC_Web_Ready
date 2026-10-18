@@ -202,35 +202,25 @@ def setup(t):
                 st.rerun()
 
 
-def submit_registration(tid, ask_eboard):
-    """Save before the page redraws, without starting a second full rerun."""
-    name = st.session_state.registration_name
-    amount = st.session_state.registration_amount
-    eboard = st.session_state.get('registration_eboard', False) if ask_eboard else False
-    try:
-        storage.mutate(tid, lambda current: engine.register(current, name, amount, eboard))
-        st.session_state.flash = f'{name.strip()} registered for ${amount:.2f}.'
-    except ValueError as error:
-        st.session_state.registration_error = str(error)
-
-
 def registration(t, admin):
     st.title(t['name'])
     st.subheader('Player sign-in')
     if st.session_state.get('flash'):
         st.success(st.session_state.pop('flash'))
-    if st.session_state.get('registration_error'):
-        st.error(st.session_state.pop('registration_error'))
     if t['registration_open']:
         with st.form('sign_in', clear_on_submit=True):
-            st.text_input('First and last name', key='registration_name')
-            st.number_input('Buy-in amount ($)', min_value=0.0, value=float(t['config']['price']), step=1.0, key='registration_amount')
-            if t['config']['ask_eboard']:
-                st.checkbox('I am on the Poker Club E-Board', key='registration_eboard')
+            name = st.text_input('First and last name')
+            amount = st.number_input('Buy-in amount ($)', min_value=0.0, value=float(t['config']['price']), step=1.0)
+            eboard = st.checkbox('I am on the Poker Club E-Board') if t['config']['ask_eboard'] else False
             st.caption('Use the same name for a rebuy. Rebuying also marks an eliminated player active again.')
-            st.form_submit_button('Sign in / Rebuy', type='primary', width='stretch',
-                                  on_click=submit_registration,
-                                  args=(t['id'], t['config']['ask_eboard']))
+            submit = st.form_submit_button('Sign in / Rebuy', type='primary', width='stretch')
+        if submit:
+            try:
+                storage.mutate(t['id'], lambda current: engine.register(current, name, amount, eboard))
+                st.session_state.flash = f'{name.strip()} registered for ${amount:.2f}.'
+                st.rerun()
+            except ValueError as error:
+                st.error(str(error))
     else:
         st.info('Registration is closed.')
     if admin:
@@ -364,11 +354,7 @@ with st.sidebar:
     st.caption('Local operator app · records save automatically')
 
 set_sound_screen(page)
-try:
-    t = storage.current()
-except ValueError as error:
-    st.error(str(error))
-    st.stop()
+t = storage.current()
 page_area = st.empty()
 with page_area.container():
     if page == 'Setup' or t is None:
