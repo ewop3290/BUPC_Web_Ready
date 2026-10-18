@@ -18,7 +18,7 @@ st.markdown('''<style>
 </style>''', unsafe_allow_html=True)
 
 
-# Online access is shared with E-Board; admin controls still need a separate password.
+# One online password grants E-Board access to all controls.
 access_password = os.environ.get('BUPC_ACCESS_PASSWORD')
 if access_password and not st.session_state.get('access_granted'):
     st.title('BUPC Kiosk')
@@ -32,6 +32,9 @@ if access_password and not st.session_state.get('access_granted'):
         else:
             st.error('Incorrect password.')
     st.stop()
+
+if access_password:
+    st.session_state.admin = True
 
 
 def apply(t, operation, check_revision=False):
@@ -338,7 +341,11 @@ if 'pending_page' in st.session_state:
 with st.sidebar:
     st.title('♠ BUPC Kiosk')
     admin = admin_login()
-    if admin and st.button('Lock admin controls'):
+    if access_password and st.button('Sign out'):
+        st.session_state.access_granted = False
+        st.session_state.admin = False
+        st.rerun()
+    if not access_password and admin and st.button('Lock admin controls'):
         st.session_state.admin = False
         st.rerun()
     page = st.radio('Screen', ['Registration','Clock','Seating','Players','Setup'], key='page')

@@ -1,4 +1,4 @@
-"""Streamlit Cloud entrypoint; requires persistent storage and a private admin secret."""
+"""Streamlit Cloud entrypoint with shared storage and one E-Board password."""
 import os
 from pathlib import Path
 import runpy
@@ -8,7 +8,7 @@ import streamlit as st
 # Streamlit runs from the repository root even if this file is in a subfolder.
 root = Path(__file__).resolve().parent
 sys.path.insert(0, str(root))
-for key in ('BUPC_DATABASE_URL', 'BUPC_ADMIN_PASSWORD', 'BUPC_ACCESS_PASSWORD'):
+for key in ('BUPC_DATABASE_URL', 'BUPC_ACCESS_PASSWORD'):
     value = os.environ.get(key)
     if not value:
         try:
@@ -19,10 +19,6 @@ for key in ('BUPC_DATABASE_URL', 'BUPC_ADMIN_PASSWORD', 'BUPC_ACCESS_PASSWORD'):
         st.error('Deployment setup is incomplete. Add '+key+' in the app Secrets settings.')
         st.stop()
     os.environ[key] = str(value)
-
-if os.environ['BUPC_ADMIN_PASSWORD'] == 'bupc':
-    st.error('Set a new BUPC_ADMIN_PASSWORD in Secrets before using the online app.')
-    st.stop()
 
 # The local version keeps SQLite. This entrypoint always uses PostgreSQL.
 import storage_postgres
