@@ -1,0 +1,218 @@
+"""Tournament rules. Pure Python; no UI or database dependencies."""
+from copy import deepcopy
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import math
+import random
+import time
+import uuid
+
+DEFAULTS = {
+    'stack_size': 10000, 'price': 10.0, 'ask_eboard': True,
+    'levels': [
+        {'small': s, 'big': b, 'ante': a, 'minutes': 15}
+        for s, b, a in [(25,50,0),(50,100,0),(75,150,0),(100,200,200),
+                        (150,300,300),(200,400,400),(300,600,600),(400,800,800),
+                        (500,1000,1000),(1000,2000,2000)]
+    ],
+}
+
+
+def integer(value, label, minimum=0):
+    try:
+        n = float(value)
+        if not math.isfinite(n) or not n.is_integer() or not minimum <= n <= 10**9:
+            raise ValueError
+        return int(n)
+    except (ValueError, TypeError, OverflowError):
+        raise ValueError(f'{label}: enter a whole number between {minimum} and 1,000,000,000.')
+
+
+def cents(value):
+    try:
+        n = Decimal(str(value))
+        if not n.is_finite() or not 0 <= n <= 10000000:
+            raise ValueError
+        return int((n * 100).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+    except (ValueError, InvalidOperation):
+        raise ValueError('Enter a valid nonnegative dollar amount.')
+
+
+def settings(stack_size, price, ask_eboard, levels):
+    result = {'stack_size': integer(stack_size, 'Stack', 1),
+              'price': cents(price)/100, 'ask_eboard': bool(ask_eboard), 'levels': []}
+    if not levels:
+        raise ValueError('Add at least one blind level.')
+    for row in levels:
+        level = {k: integer(row[k], k, 1 if k in ('big','minutes') else 0)
+                 for k in ('small','big','ante','minutes')}
+        if level['small'] > level['big']:
+            raise ValueError('Small blind cannot exceed big blind.')
+        result['levels'].append(level)
+    return result
+
+
+def new_tournament(name, config):
+    name = name.strip()
+    if not name:
+        raise ValueError('Enter a tournament name.')
+    return {'id': uuid.uuid4().hex, 'name': name, 'config': deepcopy(config),
+            'players': [], 'seats': None, 'registration_open': True,
+            'clock': {'elapsed': 0.0, 'started_at': None}, 'revision': 0}
+
+
+def register(t, name, amount, eboard=False):
+    if not t['registration_open']:
+        raise ValueError('Registration is closed. Reopen it in Registration controls.')
+    name = ' '.join(name.split())
+    if not name:
+        raise ValueError('Enter the player name.')
+    charge = cents(amount)
+    player = next((p for p in t['players'] if p['name'].casefold() == name.casefold()), None)
+    if player:
+        player['entries'] += 1
+        player['spent_cents'] += charge
+        player['active'] = True
+        player['eboard'] = player.get('eboard', False) or bool(eboard)
+    else:
+        t['players'].append({'id': uuid.uuid4().hex, 'name': name, 'entries': 1,
+                             'spent_cents': charge, 'active': True, 'eboard': bool(eboard)})
+
+
+def edit_player(t, pid, name, entries, price, active, eboard):
+    p = next(p for p in t['players'] if p['id'] == pid)
+    name = ' '.join(name.split())
+    if not name:
+        raise ValueError('Enter a name.')
+    if any(q['id'] != pid and q['name'].casefold() == name.casefold() for q in t['players']):
+        raise ValueError('Another player already has that name.')
+    count = integer(entries, 'Entries', 1)
+    per_entry = cents(price)
+    # Preserve exact mixed-price totals if only name/status is edited.
+    old_average = cents(Decimal(p['spent_cents']) / 100 / p['entries'])
+    if count != p['entries'] or per_entry != old_average:
+        p['spent_cents'] = per_entry * count
+    p.update(name=name, entries=count, active=bool(active), eboard=bool(eboard))
+
+
+def totals(t):
+    players = t['players']
+    entries = sum(p['entries'] for p in players)
+    remaining = sum(p['active'] for p in players)
+    chips = entries * t['config']['stack_size']
+    return {'players': len(players), 'entries': entries, 'rebuys': entries-len(players),
+            'remaining': remaining, 'chips': chips,
+            'average': chips/remaining if remaining else 0,
+            'pool': sum(p['spent_cents'] for p in players)/100}
+
+
+def randomize_seats(t, capacity=8, replace=False, rng=None, include_eboard=False, selected_ids=None):
+    if capacity not in (8, 9):
+        raise ValueError('Choose 8 or 9 seats.')
+    if t['seats'] is not None and not replace:
+        raise ValueError('Confirm replacement of the existing seating chart.')
+    active = {p['id']: p for p in t['players'] if p['active']}
+    if selected_ids is None:
+        ids = [pid for pid, p in active.items() if include_eboard or not p.get('eboard', False)]
+    else:
+        ids = list(selected_ids)
+        if len(ids) != len(set(ids)) or any(pid not in active for pid in ids):
+            raise ValueError('The player list changed. Refresh and select active players again.')
+    if not ids:
+        raise ValueError('Select at least one active player for the seating draw.')
+    (rng or random.SystemRandom()).shuffle(ids)
+    count = math.ceil(len(ids)/capacity)
+    # Round robin gives sizes differing by at most one.
+    t['seats'] = {'tables': [ids[i::count] for i in range(count)],
+                  'created_at': time.time(), 'capacity': capacity,
+                  'include_eboard': bool(include_eboard), 'selected_ids': list(ids),
+                  'excluded_ids': [pid for pid in active if pid not in ids]}
+
+
+def elapsed(t, now=None):
+    now = time.time() if now is None else now
+    clock = t['clock']
+    return clock['elapsed'] + (max(0, now-clock['started_at']) if clock['started_at'] is not None else 0)
+
+
+def clock_view(t, now=None):
+    durations = [l['minutes']*60 for l in t['config']['levels']]
+    seconds = elapsed(t, now)
+    for i, duration in enumerate(durations):
+        if seconds < duration:
+            return {'index': i, 'remaining': math.ceil(duration-seconds),
+                    'duration': duration, 'finished': False,
+                    'running': t['clock']['started_at'] is not None}
+        seconds -= duration
+    return {'index': len(durations)-1, 'remaining': 0, 'duration': durations[-1],
+            'finished': True, 'running': False}
+
+
+def clock_command(t, action, now=None):
+    now = time.time() if now is None else now
+    clock = t['clock']
+    view = clock_view(t, now)
+    if action == 'pause':
+        clock['elapsed'] = min(elapsed(t, now), sum(l['minutes']*60 for l in t['config']['levels']))
+        clock['started_at'] = None
+    elif action == 'start':
+        if not view['finished'] and clock['started_at'] is None:
+            clock['started_at'] = now
+    elif action in ('next', 'previous', 'restart'):
+        index = view['index']
+        if action == 'next': index = min(index+1, len(t['config']['levels']))
+        if action == 'previous': index = max(index-1, 0)
+        clock['elapsed'] = sum(l['minutes']*60 for l in t['config']['levels'][:index])
+        clock['started_at'] = now if view['running'] else None
+    else:
+        raise ValueError('Unknown clock action.')
+
+
+def save_player_table(t, rows, removed_ids=None):
+    """Validate every row before replacing the saved player list."""
+    removed_ids = set(removed_ids or [])
+    players = [deepcopy(p) for p in t['players'] if p['id'] not in removed_ids]
+    names = set()
+    for player in players:
+        row = rows[player['id']]
+        name = ' '.join(str(row.get('Name') or '').split())
+        if not name:
+            raise ValueError('Every player needs a name.')
+        if name.casefold() in names:
+            raise ValueError(f'Duplicate player name: {name}')
+        names.add(name.casefold())
+        entries = integer(row['Entries'], 'Entries', 1)
+        rebuys = integer(row['Rebuys'], 'Rebuys', 0)
+        old_entries = player['entries']
+        if entries != old_entries and rebuys == old_entries - 1:
+            rebuys = entries - 1
+        elif rebuys != old_entries - 1 and entries == old_entries:
+            entries = integer(rebuys + 1, 'Entries', 1)
+        if entries != rebuys + 1:
+            raise ValueError(f'{name}: Entries must equal Rebuys + 1.')
+        paid = cents(row['Paid ($)'])
+        if not isinstance(row['Remaining'], bool) or not isinstance(row['E-Board'], bool):
+            raise ValueError('Remaining and E-Board must be checked or unchecked.')
+        player.update(name=name, entries=entries, spent_cents=paid,
+                      active=row['Remaining'], eboard=row['E-Board'])
+    t['players'] = players
+
+    # Remove deleted records from the draw without shuffling other players.
+    if removed_ids and t['seats']:
+        seats = t['seats']
+        seats['tables'] = [[pid for pid in table if pid not in removed_ids]
+                           for table in seats['tables']]
+        for field in ('selected_ids', 'excluded_ids'):
+            seats[field] = [pid for pid in seats.get(field, []) if pid not in removed_ids]
+        if not any(seats['tables']):
+            t['seats'] = None
+
+
+def update_entry_count(row, entries, default_price):
+    """Adjust a draft's counts and paid amount by the change in entries."""
+    updated = dict(row)
+    entries = integer(entries, 'Entries', 1)
+    difference = entries - row['Entries']
+    paid = cents(row['Paid ($)']) + difference * cents(default_price)
+    updated.update(Entries=entries, Rebuys=entries-1)
+    updated['Paid ($)'] = max(0, paid) / 100
+    return updated
