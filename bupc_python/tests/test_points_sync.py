@@ -85,11 +85,26 @@ class KnockoutRuleTests(unittest.TestCase):
             self.assertFalse(points_sync.enabled())
             self.assertEqual(points_sync.active_tournaments(), [])
 
+    def test_rate_limit_message_and_backoff(self):
+        import io, urllib.error
+        points_sync._cache.update(at=0.0, key=None, value=None, error=None)
+        body = io.BytesIO(b'{"error": {"message": "Quota exceeded."}}')
+        refused = urllib.error.HTTPError('u', 429, 'Too Many Requests', {}, body)
+        with patch.dict(os.environ, {'POINTS_FIREBASE_PROJECT_ID': 'demo', 'POINTS_FIREBASE_API_KEY': ''}), \
+                patch.object(points_sync, '_fetch', side_effect=refused) as fetch:
+            for _ in range(3):
+                with self.assertRaises(ValueError) as caught:
+                    points_sync.active_tournaments()
+            self.assertIn('Quota exceeded.', str(caught.exception))
+            self.assertIn('POINTS_FIREBASE_API_KEY', str(caught.exception))
+            self.assertEqual(fetch.call_count, 1)
+        points_sync._cache.update(at=0.0, key=None, value=None, error=None)
+
 
 class KnockoutSyncAppTests(unittest.TestCase):
     def test_app_unchecks_player_and_shows_unmatched_names(self):
         old_db = storage.DB
-        points_sync._cache.update(at=0.0, key=None, value=None)
+        points_sync._cache.update(at=0.0, key=None, value=None, error=None)
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.dict(os.environ, {'POINTS_FIREBASE_PROJECT_ID': 'demo'}), \
                 patch.object(points_sync, '_fetch', return_value=[
@@ -118,7 +133,7 @@ class KnockoutSyncAppTests(unittest.TestCase):
                 self.assertEqual(storage.current()['revision'], revision)
             finally:
                 storage.DB = old_db
-                points_sync._cache.update(at=0.0, key=None, value=None)
+                points_sync._cache.update(at=0.0, key=None, value=None, error=None)
 
 
 if __name__ == '__main__':

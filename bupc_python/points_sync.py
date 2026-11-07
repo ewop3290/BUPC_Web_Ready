@@ -18,7 +18,8 @@ import urllib.parse
 import urllib.request
 
 CACHE_SECONDS = 5
-_cache = {'at': 0.0, 'key': None, 'value': None}
+ERROR_BACKOFF_SECONDS = 30
+_cache = {'at': 0.0, 'key': None, 'value': None, 'error': None}
 _lock = threading.Lock()
 
 
@@ -86,14 +87,29 @@ def active_tournaments():
     if not project:
         return []
     with _lock:
-        if _cache['key'] == project and time.time() - _cache['at'] < CACHE_SECONDS:
-            return _cache['value']
+        age = time.time() - _cache['at']
+        if _cache['key'] == project:
+            # After an error, wait before asking again instead of hammering Google.
+            if _cache['error'] and age < ERROR_BACKOFF_SECONDS:
+                raise ValueError(_cache['error'])
+            if not _cache['error'] and age < CACHE_SECONDS:
+                return _cache['value']
     try:
-        value = _fetch(project)
+        value, message = _fetch(project), None
     except urllib.error.HTTPError as error:
-        raise ValueError(f'Points website refused the request (HTTP {error.code}).') from None
+        message = f'Points website refused the request (HTTP {error.code}).'
+        try:
+            detail = json.loads(error.read().decode()).get('error', {}).get('message', '')
+        except (ValueError, OSError, AttributeError):
+            detail = ''
+        if detail:
+            message += ' ' + detail[:200]
+        if error.code == 429 and not os.environ.get('POINTS_FIREBASE_API_KEY'):
+            message += ' Add POINTS_FIREBASE_API_KEY to the app Secrets.'
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-        raise ValueError('Could not reach the points website. Will retry automatically.') from None
+        message = 'Could not reach the points website. Will retry automatically.'
     with _lock:
-        _cache.update(at=time.time(), key=project, value=value)
+        _cache.update(at=time.time(), key=project, value=None if message else value, error=message)
+    if message:
+        raise ValueError(message)
     return value
