@@ -5,6 +5,7 @@ import os
 import uuid
 import streamlit as st
 import engine
+import points_sync
 import storage
 from display import render_clock, render_seats
 from sounds import alert_wav, level_advanced, voice_warning
@@ -327,6 +328,98 @@ def seating(t, admin):
     live_seats()
 
 
+def keep_player_draft(tid, old_revision, saved):
+    """After an automatic knockout sync, keep unsaved Players-page edits."""
+    if (st.session_state.get('player_draft_key') != (tid, old_revision)
+            or saved['revision'] != old_revision + 1):
+        return
+    draft = st.session_state.player_draft
+    for p in saved['players']:
+        if p['id'] in draft:
+            draft[p['id']]['Remaining'] = p['active']
+    st.session_state.player_draft_key = (tid, saved['revision'])
+
+
+def link_points_tournament(tid, choice, names):
+    link = {'id': choice or None, 'name': names.get(choice, '')}
+    try:
+        storage.mutate(tid, lambda current: current.update(points_link=link))
+    except ValueError as error:
+        st.session_state.points_error = str(error)
+
+
+@st.fragment(run_every='10s')
+def points_panel(admin):
+    """Uncheck Remaining when a knockout is recorded on the points website."""
+    t = storage.current()
+    if not t or not points_sync.enabled():
+        return
+    st.divider()
+    st.markdown('**Points website sync**')
+    try:
+        active = points_sync.active_tournaments()
+    except ValueError as error:
+        st.caption('⚠ ' + str(error))
+        return
+    names = {a['id']: f"{a['name']} ({a['type']})" if a['type'] else a['name'] for a in active}
+    link = t.get('points_link')
+    if link is None and len(active) == 1:
+        # Only one tournament is running on the points website: link it.
+        link = {'id': active[0]['id'], 'name': names[active[0]['id']]}
+    linked = next((a for a in active if link and a['id'] == link['id']), None)
+
+    if admin:
+        options = [''] + list(names)
+        if link and link['id'] and link['id'] not in names:
+            options.append(link['id'])
+            names[link['id']] = (link.get('name') or 'Linked tournament') + ' (finished)'
+        current = link['id'] if link and link['id'] else ''
+        st.selectbox('Linked points-site tournament', options, index=options.index(current),
+                     format_func=lambda i: names.get(i, 'Not linked'), key=f"points_link_{t['id']}_{current}",
+                     on_change=lambda: link_points_tournament(
+                         t['id'], st.session_state[f"points_link_{t['id']}_{current}"], names))
+    if 'points_error' in st.session_state:
+        st.error(st.session_state.pop('points_error'))
+
+    if linked:
+        changed = {}
+
+        def sync(current):
+            if current.get('points_link') != link:
+                current['points_link'] = link
+            changed['result'] = engine.apply_knockouts(current, linked['eliminated'])
+
+        needs_link = t.get('points_link') != link
+        if needs_link or engine.knockouts_pending(t, linked['eliminated']):
+            try:
+                saved = storage.mutate(t['id'], sync)
+            except ValueError as error:
+                st.caption('⚠ ' + str(error))
+                return
+            keep_player_draft(t['id'], t['revision'], saved)
+            unchecked, rechecked, _ = changed['result']
+            if unchecked or rechecked:
+                st.session_state.points_flash = (
+                    ('Knocked out: ' + ', '.join(unchecked) if unchecked else '')
+                    + (' · Back in: ' + ', '.join(rechecked) if rechecked else '')).strip(' ·')
+                st.rerun()
+            t = saved
+        unmatched = engine.apply_knockouts(json.loads(json.dumps(t)), linked['eliminated'])[2]
+        st.caption(f"Linked to {names[linked['id']]} · {len(linked['eliminated'])} out · "
+                   "checks every 10 seconds")
+        if unmatched:
+            st.warning('Not found in kiosk: ' + ', '.join(unmatched)
+                       + '. Make the names match on the Players page.')
+    elif link and link['id']:
+        st.caption('The linked tournament is no longer active on the points website.')
+    elif active:
+        st.caption('Choose which points-site tournament this kiosk follows.')
+    else:
+        st.caption('No active tournament on the points website yet.')
+    if st.session_state.get('points_flash'):
+        st.success(st.session_state.pop('points_flash'))
+
+
 # A separate read-only browser window is useful for a projector or TV.
 if st.query_params.get('view') in ('display','seats'):
     st.markdown('<style>[data-testid="stSidebar"]{display:none;}</style>', unsafe_allow_html=True)
@@ -367,3 +460,6 @@ with page_area.container():
         else: st.info('Unlock admin controls to view and edit player records.')
     elif page == 'Clock':
         live_clock(allow_controls=admin)
+
+with st.sidebar:
+    points_panel(admin)

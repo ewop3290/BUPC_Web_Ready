@@ -20,6 +20,16 @@ for key in ('BUPC_DATABASE_URL', 'BUPC_ACCESS_PASSWORD'):
         st.stop()
     os.environ[key] = str(value)
 
+# Optional: follow knockouts recorded on the points website.
+for key in ('POINTS_FIREBASE_PROJECT_ID', 'POINTS_FIREBASE_API_KEY'):
+    if not os.environ.get(key):
+        try:
+            value = st.secrets.get(key)
+        except FileNotFoundError:
+            value = None
+        if value:
+            os.environ[key] = str(value)
+
 # The local version keeps SQLite. This entrypoint always uses PostgreSQL.
 import storage_postgres
 sys.modules['storage'] = storage_postgres

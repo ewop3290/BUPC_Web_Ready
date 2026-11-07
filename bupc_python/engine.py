@@ -94,6 +94,52 @@ def edit_player(t, pid, name, entries, price, active, eboard):
     p.update(name=name, entries=count, active=bool(active), eboard=bool(eboard))
 
 
+def name_key(name):
+    """Match names the way the points website does: ignore spaces and case."""
+    return ''.join(str(name).split()).casefold()
+
+
+def apply_knockouts(t, eliminated_names):
+    """Uncheck Remaining for players knocked out on the points website.
+
+    eliminated_names is the full results list of the linked points-site
+    tournament (a name can appear more than once). Each knockout is applied
+    only once, so a player who rebuys at the kiosk stays checked until they
+    are knocked out again. If a knockout is deleted on the points website,
+    the player is checked again. Returns (unchecked, rechecked, unmatched).
+    """
+    counts = {}
+    for name in eliminated_names:
+        key = name_key(name)
+        if key:
+            counts[key] = counts.get(key, 0) + 1
+    unchecked, rechecked = [], []
+    for p in t['players']:
+        seen = counts.get(name_key(p['name']), 0)
+        done = p.get('ko_synced', 0)
+        if seen > done and p['active']:
+            p['active'] = False
+            unchecked.append(p['name'])
+        elif seen < done and not p['active']:
+            p['active'] = True
+            rechecked.append(p['name'])
+        if seen:
+            p['ko_synced'] = seen
+        else:
+            p.pop('ko_synced', None)
+    known = {name_key(p['name']) for p in t['players']}
+    unmatched = sorted({' '.join(n.split()) for n in eliminated_names
+                        if name_key(n) and name_key(n) not in known}, key=str.casefold)
+    return unchecked, rechecked, unmatched
+
+
+def knockouts_pending(t, eliminated_names):
+    """True when apply_knockouts would change anything (avoids empty writes)."""
+    trial = deepcopy(t)
+    unchecked, rechecked, _ = apply_knockouts(trial, eliminated_names)
+    return bool(unchecked or rechecked) or trial['players'] != t['players']
+
+
 def totals(t):
     players = t['players']
     entries = sum(p['entries'] for p in players)
