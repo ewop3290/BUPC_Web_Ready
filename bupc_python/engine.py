@@ -152,8 +152,8 @@ def totals(t):
 
 
 def randomize_seats(t, capacity=8, replace=False, rng=None, include_eboard=False, selected_ids=None):
-    if capacity not in (8, 9):
-        raise ValueError('Choose 8 or 9 seats.')
+    if capacity not in (7, 8, 9):
+        raise ValueError('Choose 7, 8 or 9 seats.')
     if t['seats'] is not None and not replace:
         raise ValueError('Confirm replacement of the existing seating chart.')
     active = {p['id']: p for p in t['players'] if p['active']}

@@ -318,8 +318,8 @@ def players_page(t):
 def seating(t, admin):
     st.title('Random seats')
     if admin:
-        capacity = st.radio('Maximum players per table', [8,9], horizontal=True,
-                            help='8 is standard. Choose 9 when you need to accommodate nine-handed tables.')
+        capacity = st.radio('Maximum players per table', [7,8,9], index=1, horizontal=True,
+                            help='8 is standard. Choose 7 for shorter-handed tables, or 9 to fit more players per table.')
         include_eboard = st.checkbox('Include E-Board players', value=False,
             help='E-Board players are excluded by default. Enable this to include them in the next draw.')
         if st.button('Randomize seats', type='primary'):

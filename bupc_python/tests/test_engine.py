@@ -11,7 +11,7 @@ class TournamentTests(unittest.TestCase):
         return e.new_tournament('Test', e.DEFAULTS)
 
     def test_balanced_unique_seats_for_one_to_160_players(self):
-        for capacity in (8,9):
+        for capacity in (7,8,9):
             for size in range(1,161):
                 t = self.event()
                 for i in range(size): e.register(t, f'Player {i}', 10)
