@@ -42,6 +42,16 @@ def current():
     return read('current')
 
 
+def eboard_roster():
+    """Saved E-Board names, shared by every tournament."""
+    return read('eboard_roster', [])
+
+
+def save_eboard_roster(names):
+    with connection() as db:
+        put(db, 'eboard_roster', list(names))
+
+
 def create(name, config):
     tournament = new_tournament(name, config)
     with connection() as db:

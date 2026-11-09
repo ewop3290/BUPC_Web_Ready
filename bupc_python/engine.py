@@ -60,13 +60,14 @@ def new_tournament(name, config):
             'clock': {'elapsed': 0.0, 'started_at': None}, 'revision': 0}
 
 
-def register(t, name, amount, eboard=False):
+def register(t, name, amount, eboard=False, roster=()):
     if not t['registration_open']:
         raise ValueError('Registration is closed. Reopen it in Registration controls.')
     name = ' '.join(name.split())
     if not name:
         raise ValueError('Enter the player name.')
     charge = cents(amount)
+    eboard = bool(eboard) or on_roster(name, roster)
     player = next((p for p in t['players'] if p['name'].casefold() == name.casefold()), None)
     if player:
         player['entries'] += 1
@@ -151,6 +152,68 @@ def totals(t):
             'pool': sum(p['spent_cents'] for p in players)/100}
 
 
+def clean_roster(text):
+    """One name per line (commas also work). Duplicates and blanks are dropped."""
+    names, seen = [], set()
+    for raw in str(text).replace(',', '\n').splitlines():
+        name = ' '.join(raw.split())
+        if name and name_key(name) not in seen:
+            seen.add(name_key(name))
+            names.append(name)
+    return names
+
+
+def on_roster(name, roster):
+    return name_key(name) in {name_key(n) for n in roster or ()}
+
+
+def mark_roster(t, roster):
+    """Mark players already registered in t who are on the E-Board list."""
+    marked = []
+    for p in t['players']:
+        if on_roster(p['name'], roster) and not p.get('eboard'):
+            p['eboard'] = True
+            marked.append(p['name'])
+    return marked
+
+
+EBOARD_SEATS = (1, 8)  # seat numbers for two E-Board members at a table
+
+
+def deal_tables(ids, eboard_ids, capacity, rng):
+    """Split players into balanced tables, spreading E-Board members evenly.
+
+    Table sizes differ by at most one. E-Board members are dealt one per table
+    in turn (so 2 per table when there are enough of them), the remaining
+    seats are filled randomly, and seat order and table order are shuffled.
+    At a table with two or more E-Board members, two random ones sit in
+    seat 1 and seat 8.
+    """
+    count = math.ceil(len(ids) / capacity)
+    board = [pid for pid in ids if pid in eboard_ids]
+    others = [pid for pid in ids if pid not in eboard_ids]
+    rng.shuffle(board)
+    rng.shuffle(others)
+    split = lambda n: [n // count + (1 if i < n % count else 0) for i in range(count)]
+    # Larger E-Board shares go to larger tables, so no table overflows.
+    sizes, shares = split(len(ids)), split(len(board))
+    tables = []
+    for size, share in zip(sizes, shares):
+        members = [board.pop() for _ in range(share)]
+        table = members + [others.pop() for _ in range(size - share)]
+        rng.shuffle(table)
+        if share >= 2:
+            # Two random E-Board members take seat 1 and seat 8
+            # (the last seat when the table has fewer than 8).
+            first, second = rng.sample(members, 2)
+            rest = [pid for pid in table if pid not in (first, second)]
+            last = min(EBOARD_SEATS[1], size) - 1
+            table = [first] + rest[:last - 1] + [second] + rest[last - 1:]
+        tables.append(table)
+    rng.shuffle(tables)
+    return tables
+
+
 def randomize_seats(t, capacity=8, replace=False, rng=None, include_eboard=False, selected_ids=None):
     if capacity not in (7, 8, 9):
         raise ValueError('Choose 7, 8 or 9 seats.')
@@ -165,10 +228,8 @@ def randomize_seats(t, capacity=8, replace=False, rng=None, include_eboard=False
             raise ValueError('The player list changed. Refresh and select active players again.')
     if not ids:
         raise ValueError('Select at least one active player for the seating draw.')
-    (rng or random.SystemRandom()).shuffle(ids)
-    count = math.ceil(len(ids)/capacity)
-    # Round robin gives sizes differing by at most one.
-    t['seats'] = {'tables': [ids[i::count] for i in range(count)],
+    t['seats'] = {'tables': deal_tables(ids, {pid for pid in ids if active[pid].get('eboard')},
+                                        capacity, rng or random.SystemRandom()),
                   'created_at': time.time(), 'capacity': capacity,
                   'include_eboard': bool(include_eboard), 'selected_ids': list(ids),
                   'excluded_ids': [pid for pid in active if pid not in ids]}

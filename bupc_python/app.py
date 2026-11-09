@@ -201,6 +201,31 @@ def setup(t):
                 if t: storage.mutate(t['id'], lambda old: engine.clock_command(old, 'pause'))
                 storage.resume(selected)
                 st.rerun()
+    eboard_list(t)
+
+
+def eboard_list(t):
+    st.subheader('E-Board list')
+    st.caption('Players on this list are marked E-Board automatically when they register, '
+               'in every tournament. Spelling must match the name they sign in with '
+               '(capitals and spaces don\'t matter).')
+    roster = storage.eboard_roster()
+    text = st.text_area('One name per line', value='\n'.join(roster), height=200,
+                        key=f'eboard_roster_{len(roster)}_{hash(tuple(roster))}')
+    if st.button('Save E-Board list'):
+        names = engine.clean_roster(text)
+        try:
+            storage.save_eboard_roster(names)
+            marked = []
+            if t:
+                storage.mutate(t['id'], lambda current: marked.extend(engine.mark_roster(current, names)))
+            st.session_state.flash_roster = (f'Saved {len(names)} E-Board names.'
+                + (' Also marked in this tournament: ' + ', '.join(marked) if marked else ''))
+            st.rerun()
+        except ValueError as error:
+            st.error(str(error))
+    if st.session_state.get('flash_roster'):
+        st.success(st.session_state.pop('flash_roster'))
 
 
 def registration(t, admin):
@@ -217,7 +242,8 @@ def registration(t, admin):
             submit = st.form_submit_button('Sign in / Rebuy', type='primary', width='stretch')
         if submit:
             try:
-                storage.mutate(t['id'], lambda current: engine.register(current, name, amount, eboard))
+                roster = storage.eboard_roster()
+                storage.mutate(t['id'], lambda current: engine.register(current, name, amount, eboard, roster))
                 st.session_state.flash = f'{name.strip()} registered for ${amount:.2f}.'
                 st.rerun()
             except ValueError as error:
@@ -320,11 +346,19 @@ def seating(t, admin):
     if admin:
         capacity = st.radio('Maximum players per table', [7,8,9], index=1, horizontal=True,
                             help='8 is standard. Choose 7 for shorter-handed tables, or 9 to fit more players per table.')
-        include_eboard = st.checkbox('Include E-Board players', value=False,
-            help='E-Board players are excluded by default. Enable this to include them in the next draw.')
+        include_eboard = st.checkbox('Include E-Board players', value=True,
+            help='E-Board players are spread evenly and randomly across tables '
+                 '(2 per table when there are enough), and two of them take seats 1 and 8 '
+                 '(the last seat at smaller tables). Untick to leave them out of the draw.')
         if st.button('Randomize seats', type='primary'):
             apply(t, lambda current: engine.randomize_seats(current, capacity, replace=True,
                                                             include_eboard=include_eboard))
+        if t['seats'] and t['seats'].get('include_eboard'):
+            board = {p['id'] for p in t['players'] if p.get('eboard')}
+            spread = [sum(pid in board for pid in table) for table in t['seats']['tables']]
+            if any(spread):
+                st.caption('E-Board per table: ' + ' · '.join(
+                    f'Table {i} – {n}' for i, n in enumerate(spread, 1)))
     live_seats()
 
 
