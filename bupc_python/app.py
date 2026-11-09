@@ -348,8 +348,8 @@ def seating(t, admin):
                             help='8 is standard. Choose 7 for shorter-handed tables, or 9 to fit more players per table.')
         include_eboard = st.checkbox('Include E-Board players', value=True,
             help='E-Board players are spread evenly and randomly across tables '
-                 '(2 per table when there are enough), and two of them take seats 1 and 5 '
-                 '(the last seat at tables under 5). Untick to leave them out of the draw.')
+                 '(2 per table when there are enough). Each table\'s E-Board member sits in seat 1, '
+                 'and a second one in seat 5 (the last seat at tables under 5). Untick to leave them out of the draw.')
         if st.button('Randomize seats', type='primary'):
             apply(t, lambda current: engine.randomize_seats(current, capacity, replace=True,
                                                             include_eboard=include_eboard))

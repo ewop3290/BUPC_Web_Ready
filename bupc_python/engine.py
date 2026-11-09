@@ -186,8 +186,8 @@ def deal_tables(ids, eboard_ids, capacity, rng):
     Table sizes differ by at most one. E-Board members are dealt one per table
     in turn (so 2 per table when there are enough of them), the remaining
     seats are filled randomly, and seat order and table order are shuffled.
-    At a table with two or more E-Board members, two random ones sit in
-    seat 1 and seat 5.
+    An E-Board member always sits in seat 1; at a table with two or more,
+    a second random one sits in seat 5.
     """
     count = math.ceil(len(ids) / capacity)
     board = [pid for pid in ids if pid in eboard_ids]
@@ -202,7 +202,10 @@ def deal_tables(ids, eboard_ids, capacity, rng):
         members = [board.pop() for _ in range(share)]
         table = members + [others.pop() for _ in range(size - share)]
         rng.shuffle(table)
-        if share >= 2:
+        if share == 1:
+            # A lone E-Board member takes seat 1.
+            table = members + [pid for pid in table if pid not in members]
+        elif share >= 2:
             # Two random E-Board members take seat 1 and seat 5
             # (the last seat when the table has fewer than 5).
             first, second = rng.sample(members, 2)

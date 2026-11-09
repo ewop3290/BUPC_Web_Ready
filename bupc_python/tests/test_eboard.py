@@ -31,6 +31,8 @@ class EBoardSeatingTests(unittest.TestCase):
                     self.assertLessEqual(max(sizes) - min(sizes), 1, msg)
                     self.assertLessEqual(max(shares) - min(shares), 1, msg)
                     for table, share in zip(tables, shares):
+                        if share >= 1:
+                            self.assertTrue(is_board[table[0]], msg)
                         if share >= 2:
                             self.assertTrue(is_board[table[0]], msg)
                             self.assertTrue(is_board[table[min(5, len(table)) - 1]], msg)
