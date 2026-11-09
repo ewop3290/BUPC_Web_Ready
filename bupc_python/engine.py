@@ -177,7 +177,7 @@ def mark_roster(t, roster):
     return marked
 
 
-EBOARD_SEATS = (1, 8)  # seat numbers for two E-Board members at a table
+EBOARD_SEATS = (1, 5)  # seat numbers for two E-Board members at a table
 
 
 def deal_tables(ids, eboard_ids, capacity, rng):
@@ -187,7 +187,7 @@ def deal_tables(ids, eboard_ids, capacity, rng):
     in turn (so 2 per table when there are enough of them), the remaining
     seats are filled randomly, and seat order and table order are shuffled.
     At a table with two or more E-Board members, two random ones sit in
-    seat 1 and seat 8.
+    seat 1 and seat 5.
     """
     count = math.ceil(len(ids) / capacity)
     board = [pid for pid in ids if pid in eboard_ids]
@@ -203,8 +203,8 @@ def deal_tables(ids, eboard_ids, capacity, rng):
         table = members + [others.pop() for _ in range(size - share)]
         rng.shuffle(table)
         if share >= 2:
-            # Two random E-Board members take seat 1 and seat 8
-            # (the last seat when the table has fewer than 8).
+            # Two random E-Board members take seat 1 and seat 5
+            # (the last seat when the table has fewer than 5).
             first, second = rng.sample(members, 2)
             rest = [pid for pid in table if pid not in (first, second)]
             last = min(EBOARD_SEATS[1], size) - 1

@@ -1,4 +1,4 @@
-"""E-Board list, even spreading across tables, and seats 1 and 8."""
+"""E-Board list, even spreading across tables, and seats 1 and 5."""
 import random
 import unittest
 import engine as e
@@ -33,7 +33,7 @@ class EBoardSeatingTests(unittest.TestCase):
                     for table, share in zip(tables, shares):
                         if share >= 2:
                             self.assertTrue(is_board[table[0]], msg)
-                            self.assertTrue(is_board[table[min(8, len(table)) - 1]], msg)
+                            self.assertTrue(is_board[table[min(5, len(table)) - 1]], msg)
 
     def test_two_per_table_when_enough(self):
         t = event(14, 6)  # 20 players, 8-max -> 3 tables
