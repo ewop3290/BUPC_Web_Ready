@@ -46,14 +46,30 @@ def apply(t, operation, check_revision=False):
         st.error(str(error))
 
 
+def admin_password():
+    """Admin password from the environment or .streamlit/secrets.toml (no default)."""
+    value = os.environ.get('BUPC_ADMIN_PASSWORD')
+    if not value:
+        try:
+            value = st.secrets.get('BUPC_ADMIN_PASSWORD')
+        except Exception:
+            value = None
+    return str(value) if value and 'CHANGE_ME' not in str(value) else None
+
+
 def admin_login():
     if st.session_state.get('admin'):
         return True
+    expected = admin_password()
+    if not expected:
+        st.warning('Admin controls are locked. Set BUPC_ADMIN_PASSWORD in '
+                   '.streamlit/secrets.toml or as an environment variable, then restart the kiosk.')
+        return False
     with st.form('admin_login'):
         pin = st.text_input('Admin password', type='password')
         submitted = st.form_submit_button('Unlock admin controls')
     if submitted:
-        if hmac.compare_digest(pin.encode(), os.environ.get('BUPC_ADMIN_PASSWORD', 'bupc').encode()):
+        if hmac.compare_digest(pin.encode(), expected.encode()):
             st.session_state.admin = True
             st.rerun()
         else:

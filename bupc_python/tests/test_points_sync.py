@@ -35,44 +35,44 @@ class KnockoutRuleTests(unittest.TestCase):
         return {p['name']: p['active'] for p in t['players']}
 
     def test_knockout_unchecks_matching_player_ignoring_case_and_spaces(self):
-        t = self.event('Leo Xie', 'Jin Noh')
-        out, back, unmatched = e.apply_knockouts(t, ['leo  xie'])
-        self.assertEqual(out, ['Leo Xie'])
-        self.assertEqual(self.active(t), {'Leo Xie': False, 'Jin Noh': True})
+        t = self.event('Alex Kim', 'Jin Noh')
+        out, back, unmatched = e.apply_knockouts(t, ['alex  kim'])
+        self.assertEqual(out, ['Alex Kim'])
+        self.assertEqual(self.active(t), {'Alex Kim': False, 'Jin Noh': True})
         self.assertEqual((back, unmatched), ([], []))
 
     def test_rebuy_is_not_undone_until_knocked_out_again(self):
-        t = self.event('Leo Xie')
-        e.apply_knockouts(t, ['Leo Xie'])
-        e.register(t, 'Leo Xie', 10)  # rebuy at the kiosk
-        self.assertEqual(e.apply_knockouts(t, ['Leo Xie'])[0], [])
+        t = self.event('Alex Kim')
+        e.apply_knockouts(t, ['Alex Kim'])
+        e.register(t, 'Alex Kim', 10)  # rebuy at the kiosk
+        self.assertEqual(e.apply_knockouts(t, ['Alex Kim'])[0], [])
         self.assertTrue(t['players'][0]['active'])
-        self.assertFalse(e.knockouts_pending(t, ['Leo Xie']))
-        self.assertEqual(e.apply_knockouts(t, ['Leo Xie', 'Leo Xie'])[0], ['Leo Xie'])
+        self.assertFalse(e.knockouts_pending(t, ['Alex Kim']))
+        self.assertEqual(e.apply_knockouts(t, ['Alex Kim', 'Alex Kim'])[0], ['Alex Kim'])
         self.assertFalse(t['players'][0]['active'])
 
     def test_deleted_knockout_rechecks_player(self):
-        t = self.event('Leo Xie')
-        e.apply_knockouts(t, ['Leo Xie'])
+        t = self.event('Alex Kim')
+        e.apply_knockouts(t, ['Alex Kim'])
         out, back, _ = e.apply_knockouts(t, [])
-        self.assertEqual(back, ['Leo Xie'])
+        self.assertEqual(back, ['Alex Kim'])
         self.assertTrue(t['players'][0]['active'])
         self.assertNotIn('ko_synced', t['players'][0])
 
     def test_unknown_names_are_reported_not_applied(self):
-        t = self.event('Leo Xie')
+        t = self.event('Alex Kim')
         self.assertEqual(e.apply_knockouts(t, ['Someone Else'])[2], ['Someone Else'])
         self.assertTrue(t['players'][0]['active'])
 
     def test_manual_save_keeps_sync_marker(self):
-        t = self.event('Leo Xie')
-        e.apply_knockouts(t, ['Leo Xie'])
+        t = self.event('Alex Kim')
+        e.apply_knockouts(t, ['Alex Kim'])
         p = t['players'][0]
         row = {'Name': p['name'], 'Entries': 1, 'Rebuys': 0, 'Paid ($)': 10.0,
                'Remaining': True, 'E-Board': False}
         e.save_player_table(t, {p['id']: row})
         self.assertEqual(t['players'][0]['ko_synced'], 1)
-        self.assertFalse(e.knockouts_pending(t, ['Leo Xie']))
+        self.assertFalse(e.knockouts_pending(t, ['Alex Kim']))
 
     def test_parse_firestore_response(self):
         parsed = points_sync.parse_tournaments(

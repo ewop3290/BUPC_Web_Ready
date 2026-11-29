@@ -63,7 +63,7 @@ BUPC_ACCESS_PASSWORD = "여기에_EBoard용_접속_비밀번호"
 8. Setup에서 테스트 토너먼트를 만들고 두 브라우저에서 같은 기록이 보이는지 확인하세요.
 
 `secrets.example.toml`은 형식 예시입니다. 그대로 쓰면 실행되지 않습니다.
-관리자 기본값 `bupc`는 온라인에서 허용하지 않습니다.
+관리자 비밀번호에는 기본값이 없습니다. 설정하지 않으면 관리자 기능이 잠깁니다.
 이메일별 접근 제한이 필요하면 Streamlit의 앱 공유 설정에서도 제한할 수 있습니다.
 
 ## 4. 처음 사용할 때 확인
@@ -102,6 +102,8 @@ py -3.12 -m venv .venv
 ## 6. 로컬에서 확인하기
 
 기존 방식은 `Start_Kiosk.bat` 또는 `.\.venv\Scripts\python.exe run.py`입니다.
+로컬 관리자 비밀번호에는 기본값이 없습니다. 처음 실행하기 전에 `.streamlit/secrets.toml` 파일을 만들고
+`BUPC_ADMIN_PASSWORD = "원하는_비밀번호"` 한 줄을 넣으세요. 이 파일은 GitHub에 올라가지 않습니다.
 온라인 DB 연결을 PC에서 확인하려면 `.streamlit/secrets.toml`을 만든 후 다음을 실행하세요.
 
 ```powershell

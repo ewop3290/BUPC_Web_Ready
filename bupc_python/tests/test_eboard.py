@@ -61,15 +61,15 @@ class EBoardSeatingTests(unittest.TestCase):
 
 class RosterTests(unittest.TestCase):
     def test_clean_roster(self):
-        self.assertEqual(e.clean_roster('Leo Xie\n leo  xie \n\nJin Noh, Andy Luu'),
-                         ['Leo Xie', 'Jin Noh', 'Andy Luu'])
+        self.assertEqual(e.clean_roster('Alex Kim\n alex  kim \n\nJin Noh, Sam Park'),
+                         ['Alex Kim', 'Jin Noh', 'Sam Park'])
 
     def test_registration_marks_roster_members(self):
         t = e.new_tournament('Test', e.DEFAULTS)
-        e.register(t, 'leo xie', 10, roster=['Leo Xie'])
-        e.register(t, 'Someone', 10, roster=['Leo Xie'])
+        e.register(t, 'alex kim', 10, roster=['Alex Kim'])
+        e.register(t, 'Someone', 10, roster=['Alex Kim'])
         self.assertEqual({p['name']: p['eboard'] for p in t['players']},
-                         {'leo xie': True, 'Someone': False})
+                         {'alex kim': True, 'Someone': False})
 
     def test_saving_roster_marks_current_players(self):
         t = event(2, 0)

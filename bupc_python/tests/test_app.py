@@ -3,10 +3,13 @@ from pathlib import Path
 import tempfile
 import unittest
 from streamlit.testing.v1 import AppTest
+import os
+from unittest import mock
 import storage
 
 
 class AppWorkflowTests(unittest.TestCase):
+    @mock.patch.dict(os.environ, {'BUPC_ADMIN_PASSWORD': 'test-admin'})
     def test_operator_workflow(self):
         old_db = storage.DB
         with tempfile.TemporaryDirectory() as tmp:
@@ -24,7 +27,7 @@ class AppWorkflowTests(unittest.TestCase):
                     return next(f for f in app.text_input if f.label == label)
 
                 check()
-                field('Admin password').input('bupc')
+                field('Admin password').input('test-admin')
                 button('Unlock admin controls').click().run()
                 check()
                 before = len(app.session_state.setup_levels)

@@ -32,13 +32,16 @@ Secrets (database URL and passwords) are read from environment variables or Stre
 
 ## Running it
 
-**Locally (SQLite, no setup needed):**
+**Locally (SQLite):**
 
 ```bash
 cd bupc_python
 pip install -r requirements.txt
+echo 'BUPC_ADMIN_PASSWORD = "choose-a-password"' > .streamlit/secrets.toml
 python run.py
 ```
+
+There is no default admin password; admin controls stay locked until one is set.
 
 **Online (Streamlit Community Cloud + Supabase):** create the tables with `bupc_python/database_setup.sql`, add the values from `secrets.example.toml` to Streamlit Secrets, and deploy `bupc_python/cloud_app.py`. Step-by-step setup instructions (in Korean) are in [`bupc_python/README.md`](bupc_python/README.md).
 
